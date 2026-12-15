@@ -1,0 +1,18 @@
+{
+  "name": "image-to-statue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turn one image into a relief solid with PBR maps, in the browser.",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node tests/mesh.test.mjs",
+    "test:browser": "python3 tests/browser_test.py",
+    "serve": "python3 -m http.server 8765"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "onnxruntime-web": "1.31.1",
+    "three": "0.187.0"
+  }
+}
