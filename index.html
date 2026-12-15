@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image to PBR statue</title>
+<meta name="claude:search" content="A tool that turns one picture into a relief statue. Open an image, it cuts out the subject, estimates depth, builds a closed 3D solid with base colour, height, normal, occlusion, roughness and metallic maps, and saves a GLB, a printable STL and the texture set. A dark surface-plate viewer with sliders beside it. Also called image to 3D, heightmap to mesh, lithophane or bas-relief generator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=Martian+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a dark machinist's surface plate holds the model; cool aluminium panels around it hold the dials. */
+:root{--bg:#e6e9ee;--panel:#f4f6f9;--ink:#131822;--muted:#566070;--line:#c5ccd6;--accent:#1a47c4;--on-accent:#fff;--stage:#10141b;--stage-ink:#dfe5ee;--stage-mute:#8d99ab;--stage-line:rgba(150,180,255,.085);
+--display:"Barlow Condensed","Arial Narrow",sans-serif;--body:"Barlow","Segoe UI",system-ui,sans-serif;--mono:"Martian Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0d1016;--panel:#151a22;--ink:#e7ebf1;--muted:#98a3b3;--line:#28303b;--accent:#7c9dff;--on-accent:#0a1026;--stage:#07090d}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0d1016;--panel:#151a22;--ink:#e7ebf1;--muted:#98a3b3;--line:#28303b;--accent:#7c9dff;--on-accent:#0a1026;--stage:#07090d}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--body);-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 20px;padding:16px 16px 12px;max-width:1280px;margin:0 auto}
+.brand h1{margin:0;font:700 clamp(30px,7vw,44px)/.95 var(--display);letter-spacing:.01em;text-transform:uppercase;text-wrap:balance}
+.brand h1 span{color:var(--accent)}
+.brand p{margin:6px 0 0;color:var(--muted);font-size:15px;max-width:46ch}
+.open{display:flex;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border:1.5px solid var(--ink);border-radius:3px;background:transparent;font:600 17px/1 var(--display);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.5;cursor:default}
+#file:focus-visible+label{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+<header class="top">
+  <div class="brand">
+    <h1>Image <span>to</span> statue</h1>
+    <p>One picture in. A solid relief with PBR maps out, ready to print or to hand to a 3D model as a shape guide.</p>
+  </div>
+  <div class="open">
+    <input class="sr" type="file" id="file" accept="image/*">
+    <label class="btn primary" for="file">Open image</label>
+    <button class="btn" type="button" id="sampleBtn">Sample</button>
+  </div>
+</header>
+
+<style>
+.bench{display:grid;gap:14px;padding:0 16px 16px;max-width:1280px;margin:0 auto}
+.bench>*{min-width:0}
+@media (min-width:920px){.bench{grid-template-columns:minmax(0,1.35fr) minmax(330px,.65fr);align-items:start}.left{position:sticky;top:12px}}
+.stage{position:relative;height:min(64vh,112vw);min-height:320px;border-radius:4px;overflow:hidden;background:
+ linear-gradient(var(--stage-line) 1px,transparent 1px) 0 0/28px 28px,
+ linear-gradient(90deg,var(--stage-line) 1px,transparent 1px) 0 0/28px 28px,
+ radial-gradient(120% 90% at 50% 38%,#1b2230 0%,var(--stage) 70%);color:var(--stage-ink)}
+@media (min-width:920px){.stage{height:min(72vh,760px)}}
+.stage.drop{outline:2px dashed var(--accent);outline-offset:-6px}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.hud{position:absolute;font:400 11px/1.5 var(--mono);letter-spacing:.02em;pointer-events:none}
+.hud.tl{top:10px;left:12px;right:150px}
+.hud.bl{bottom:10px;left:12px}
+.hud.br{bottom:10px;right:12px;text-align:right;color:var(--stage-mute)}
+.hud.tr{top:8px;right:8px;pointer-events:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+#dims{font-size:13px;font-weight:500}
+.tag{display:inline-block;padding:2px 7px;border:1px solid currentColor;border-radius:2px;color:var(--stage-mute);text-transform:uppercase;letter-spacing:.08em;font-size:10px}
+#status{display:inline-block;margin-top:6px;padding:3px 8px;background:#f2c230;color:#14161a;border-radius:2px;font-weight:500}
+#bar{position:absolute;left:0;top:0;height:3px;width:var(--p,0%);background:#f2c230;transition:width .2s}
+.seg{display:inline-flex;border:1px solid rgba(255,255,255,.28);border-radius:3px;overflow:hidden;background:rgba(10,13,18,.6)}
+.seg label{display:block;cursor:pointer}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg span{display:block;padding:8px 10px;font:600 13px/1 var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--stage-mute)}
+.seg input:checked+span{background:var(--stage-ink);color:#0c0f14}
+.seg input:focus-visible+span{outline:2px solid #f2c230;outline-offset:-2px}
+.mini{min-height:30px;padding:0 10px;border:1px solid rgba(255,255,255,.28);border-radius:3px;background:rgba(10,13,18,.6);color:var(--stage-mute);font:600 12px/1 var(--display);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+#toast{position:fixed;left:16px;right:16px;bottom:84px;z-index:5;margin:0 auto;max-width:520px;padding:12px 14px;border-radius:3px;background:var(--ink);color:var(--bg);font-size:15px;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+</style>
+<main class="bench">
+<div class="left">
+  <section class="stage" id="stage" aria-label="3D preview. Drag to turn, pinch or scroll to zoom.">
+    <canvas id="view"></canvas>
+    <div id="bar" hidden></div>
+    <div class="hud tl"><span class="tag" id="sampleTag">Sample drawing</span><br><span id="status" role="status" hidden></span></div>
+    <div class="hud tr">
+      <div class="seg" role="radiogroup" aria-label="Preview style">
+        <label><input type="radio" name="view" value="textured" id="viewTextured"><span>PBR</span></label>
+        <label><input type="radio" name="view" value="clay" id="viewClay"><span>Clay</span></label>
+        <label><input type="radio" name="view" value="wire" id="viewWire"><span>Wire</span></label>
+      </div>
+      <button class="mini" type="button" id="recentre">Recentre</button>
+    </div>
+    <div class="hud bl"><span id="dims">&nbsp;</span></div>
+    <div class="hud br"><span id="tris"></span><br><span id="vol"></span></div>
+  </section>
+
+<style>
+.maps{margin-top:12px}
+.maps h2,.panel legend{font:600 15px/1 var(--display);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0}
+.maps .hint{font-size:13px;color:var(--muted);margin:4px 0 8px}
+.strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
+.tile{flex:0 0 auto;width:104px;padding:0;border:1px solid var(--line);border-radius:3px;background:var(--panel);cursor:pointer;text-align:left;overflow:hidden}
+.tile canvas{display:block;width:100%;height:104px;object-fit:contain;background:#20252e}
+.tile.alpha canvas{background:repeating-conic-gradient(#3a414d 0 25%,#2a303a 0 50%) 0 0/14px 14px}
+.tile span{display:block;padding:6px 8px;font:500 10px/1.2 var(--mono);letter-spacing:.02em}
+</style>
+  <section class="maps" aria-labelledby="mapsTitle">
+    <h2 id="mapsTitle">Texture set</h2>
+    <p class="hint">The maps a parallax shader would use. Tap one to save it as a PNG.</p>
+    <div class="strip">
+      <button class="tile alpha" type="button" id="tile-basecolor"><canvas id="map-basecolor" width="8" height="8"></canvas><span>Base colour</span></button>
+      <button class="tile" type="button" id="tile-height"><canvas id="map-height" width="8" height="8"></canvas><span>Height</span></button>
+      <button class="tile" type="button" id="tile-normal"><canvas id="map-normal" width="8" height="8"></canvas><span>Normal</span></button>
+      <button class="tile" type="button" id="tile-ao"><canvas id="map-ao" width="8" height="8"></canvas><span>Occlusion</span></button>
+      <button class="tile" type="button" id="tile-roughness"><canvas id="map-roughness" width="8" height="8"></canvas><span>Roughness</span></button>
+      <button class="tile" type="button" id="tile-metallic"><canvas id="map-metallic" width="8" height="8"></canvas><span>Metallic</span></button>
+    </div>
+  </section>
+</div>
+
+<style>
+.right{display:grid;gap:12px}
+.panel{margin:0;padding:14px;border:1px solid var(--line);border-radius:4px;background:var(--panel);display:grid;gap:12px;min-width:0}
+.panel legend{padding:0 6px;margin-left:-6px;color:var(--ink)}
+.note{margin:0;font-size:13px;color:var(--muted)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center}
+.row label{font-weight:500;font-size:15px}
+.row output,.row .unit{font:400 12px/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.row input[type=range]{grid-column:1/-1;width:100%;height:28px;margin:0;accent-color:var(--accent)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field{display:grid;gap:4px;min-width:0}
+.field label{font-weight:500;font-size:15px}
+.field select,.field input[type=number]{width:100%;min-height:42px;padding:0 10px;border:1px solid var(--line);border-radius:3px;background:var(--bg);font-size:16px}
+.pick{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1.5px solid var(--ink);border-radius:3px;overflow:hidden}
+.pick label{cursor:pointer}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+.pick span{display:block;padding:11px 8px;text-align:center;font:600 15px/1 var(--display);letter-spacing:.08em;text-transform:uppercase}
+.pick input:checked+span{background:var(--ink);color:var(--bg)}
+.pick input:focus-visible+span{outline:2px solid var(--accent);outline-offset:-3px}
+.check{display:flex;gap:8px;align-items:center;font-size:15px;font-weight:500}
+.check input{width:20px;height:20px;accent-color:var(--accent)}
+.savebar{position:sticky;bottom:0;z-index:3;display:grid;gap:6px;padding:12px 0 14px;background:linear-gradient(transparent,var(--bg) 22%)}
+.savebar .btn{width:100%;min-height:52px;font-size:20px}
+.savebar p{margin:0;font-size:13px;color:var(--muted);text-align:center}
+</style>
+<div class="right">
+  <fieldset class="panel">
+    <legend>Depth</legend>
+    <div class="pick" role="radiogroup" aria-label="Where depth comes from">
+      <label><input type="radio" name="source" value="ai" id="sourceAi"><span>AI depth</span></label>
+      <label><input type="radio" name="source" value="lum" id="sourceLum"><span>Brightness</span></label>
+    </div>
+    <p class="note" id="depthNote">&nbsp;</p>
+    <p class="note" id="aiNote" hidden></p>
+    <div class="row"><label for="relief">Relief depth</label><output id="reliefOut" data-unit=" mm"></output><input type="range" id="relief" min="1" max="50" step="0.5"></div>
+    <div class="row"><label for="detail">Surface detail from brightness</label><output id="detailOut" data-unit="%"></output><input type="range" id="detail" min="0" max="100" step="1"></div>
+    <div class="row"><label for="smooth">Smoothing</label><output id="smoothOut" data-unit="%"></output><input type="range" id="smooth" min="0" max="100" step="1"></div>
+    <label class="check"><input type="checkbox" id="invert"> Flip depth (near becomes far)</label>
+  </fieldset>
+
+  <fieldset class="panel">
+    <legend>Cut-out</legend>
+    <div class="field"><label for="cut">Remove the background by</label>
+      <select id="cut">
+        <option value="auto">Auto</option>
+        <option value="alpha">The image's transparency</option>
+        <option value="backdrop">Backdrop colour</option>
+        <option value="depth">Depth (drop what is far)</option>
+        <option value="none">Nothing, keep the whole image</option>
+      </select>
+    </div>
+    <p class="note" id="cutNote">&nbsp;</p>
+    <div class="row" id="cutLevelRow"><label for="cutLevel">Cut level</label><output id="cutLevelOut"></output><input type="range" id="cutLevel" min="0" max="100" step="1"></div>
+    <div class="row"><label for="round">Edge rounding</label><output id="roundOut" data-unit="%"></output><input type="range" id="round" min="0" max="100" step="1"></div>
+  </fieldset>
+
+  <fieldset class="panel">
+    <legend>Solid</legend>
+    <div class="pick" role="radiogroup" aria-label="Back of the model">
+      <label><input type="radio" name="back" value="flat" id="backFlat"><span>Flat back</span></label>
+      <label><input type="radio" name="back" value="mirror" id="backMirror"><span>Mirrored</span></label>
+    </div>
+    <div class="pair">
+      <div class="field"><label for="size">Longest side <span class="unit">mm</span></label><input type="number" id="size" min="20" max="400" step="1" inputmode="decimal"></div>
+      <div class="field"><label for="base">Base <span class="unit">mm</span></label><input type="number" id="base" min="0.4" max="20" step="0.2" inputmode="decimal"></div>
+    </div>
+    <div class="pair">
+      <div class="field"><label for="meshRes">Mesh detail</label>
+        <select id="meshRes"><option value="128">Draft · 128</option><option value="256">Standard · 256</option><option value="384">Fine · 384</option><option value="512">Max · 512</option></select></div>
+      <div class="field"><label for="texRes">Map size</label>
+        <select id="texRes"><option value="512">512 px</option><option value="1024">1024 px</option><option value="2048">2048 px</option></select></div>
+    </div>
+  </fieldset>
+
+  <fieldset class="panel">
+    <legend>Surface</legend>
+    <p class="note">Roughness and metallic are estimated from colour. Set the overall level here.</p>
+    <div class="row"><label for="rough">Roughness</label><output id="roughOut" data-unit="%"></output><input type="range" id="rough" min="0" max="100" step="1"></div>
+    <div class="row"><label for="metal">Metallic</label><output id="metalOut" data-unit="%"></output><input type="range" id="metal" min="0" max="100" step="1"></div>
+  </fieldset>
+
+  <div class="savebar">
+    <button class="btn primary" type="button" id="savePack">Save model pack</button>
+    <p>One .zip: textured GLB, printable STL and every map.</p>
+  </div>
+</div>
+</main>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
